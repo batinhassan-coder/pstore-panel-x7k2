@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ckb" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>بەڕێوەبردنی کاڵاکان — بەشی خاوەن کار</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;600;700;800&family=Vazirmatn:wght@400;500;600;700;800;900&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./style.css" />
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("admin-theme");
+        var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var theme = saved === "dark" || saved === "light" ? saved : (prefersDark ? "dark" : "light");
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true">
+    <span class="orb orb-1"></span>
+    <span class="orb orb-2"></span>
+  </div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">پانێڵی بەڕێوەبردنی کاڵاکان</h1>
+          <p class="brand-subtitle">زیادکردن، دەستکاری و ٣٦٠° — بەبێ نرخ</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" class="icon-btn theme-toggle" id="themeToggle" aria-label="گۆڕینی دۆخی تاریک و ڕووناک">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+        </button>
+        <button type="button" id="logoutBtn" class="btn-secondary hidden">چوونەدەرەوە</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container admin-wrap">
+    <section id="loginSection" class="panel-card login-card">
+      <div class="login-head">
+        <h2>چوونەژوورەوەی خاوەن کار</h2>
+        <p>تکایە ئیمەیڵ و وشەی نهێنی Firebase بەکاربهێنە.</p>
+      </div>
+      <form id="loginForm" class="form-grid">
+        <div class="field">
+          <label for="loginEmail">ئیمەیڵ</label>
+          <input type="email" id="loginEmail" required placeholder="owner@example.com" autocomplete="email" />
+        </div>
+        <div class="field">
+          <label for="loginPassword">وشەی نهێنی</label>
+          <input type="password" id="loginPassword" required placeholder="••••••••" autocomplete="current-password" />
+        </div>
+        <button type="submit" id="loginSubmitBtn" class="btn-primary full-w">چوونەژوورەوە</button>
+      </form>
+      <p id="loginStatus" class="status-msg" role="alert"></p>
+    </section>
+
+    <div id="dashboardSection" class="hidden">
+      <section class="stats-grid" aria-label="ئاماری کاڵاکان">
+        <div class="stat-card">
+          <span class="stat-value" id="statTotal">٠</span>
+          <span class="stat-label">کۆی کاڵاکان</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="statAvailable">٠</span>
+          <span class="stat-label">بەردەستە</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="statOut">٠</span>
+          <span class="stat-label">تەواو بووە</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="stat360">٠</span>
+          <span class="stat-label">خاوەنی ٣٦٠°</span>
+        </div>
+      </section>
+
+      <section class="panel-card" id="formCard">
+        <div class="topbar-row">
+          <div>
+            <h2 class="panel-title" id="formTitle">زیادکردنی کاڵای نوێ</h2>
+            <p class="panel-subtitle" id="formSubtitle">زانیارییەکان پڕبکەرەوە بەبێ نرخ.</p>
+          </div>
+          <button type="button" id="cancelEditBtn" class="btn-secondary hidden">پاشگەزبوونەوە لە دەستکاری</button>
+        </div>
+
+        <form id="productForm" class="form-grid two-col">
+          <div class="field">
+            <label for="productName">ناوی کاڵا *</label>
+            <input type="text" id="productName" required placeholder="نموونە: قاپی سەفەری قووڵ" />
+          </div>
+
+          <div class="field">
+            <label for="productCategory">پۆلێن *</label>
+            <select id="productCategory" required>
+              <option value="قاپ">قاپ</option>
+              <option value="کەوچک و چەتاڵ">کەوچک و چەتاڵ</option>
+              <option value="پەرداخ">پەرداخ</option>
+              <option value="زبڵی خۆڵ">زبڵی خۆڵ</option>
+              <option value="سەفەری و بۆنە">سەفەری و بۆنە</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="productStatus">دۆخی کاڵا *</label>
+            <select id="productStatus">
+              <option value="available">بەردەستە (هەیە)</option>
+              <option value="out_of_stock">تەواو بووە (نییە)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="modelUrl">بەستەری مۆدێلی ٣D (.glb) — ئارەزوومەندانە</label>
+            <input type="url" id="modelUrl" dir="ltr" placeholder="https://ik.imagekit.io/.../model.glb" />
+          </div>
+
+          <div class="field span-all">
+            <label for="productDetails">وردەکاری کورت (قەبارە، ژمارە لە پاکەت، ڕەنگ — بەبێ نرخ)</label>
+            <textarea id="productDetails" rows="2" placeholder="نموونە: پاکەتی ٥٠ دانەیی، قەبارەی مامناوەند"></textarea>
+          </div>
+
+          <div class="field span-all sub-panel">
+            <div class="sub-panel-head">
+              <span class="sub-panel-title">وێنەی سەرەکی کاڵا *</span>
+              <div class="segmented" role="tablist" aria-label="سەرچاوەی وێنە">
+                <button type="button" class="seg-btn active" role="tab" aria-selected="true" data-img-mode="upload">بارکردنی فایل</button>
+                <button type="button" class="seg-btn" role="tab" aria-selected="false" data-img-mode="url">بەستەری ImageKit</button>
+              </div>
+            </div>
+
+            <div id="imgUploadWrap" class="mode-pane">
+              <label for="productImageFile" class="sr-only">هەڵبژاردنی وێنە</label>
+              <input type="file" id="productImageFile" accept="image/*" />
+              <p class="field-hint">خۆکارانە بۆ قەبارەی گونجاو (زۆرترین 600px JPEG) بچووک دەکرێتەوە.</p>
+            </div>
+
+            <div id="imgUrlWrap" class="mode-pane hidden">
+              <label for="productImageUrl" class="sr-only">بەستەری دەرەکی وێنە</label>
+              <input type="url" id="productImageUrl" dir="ltr" placeholder="https://ik.imagekit.io/packingstore/cup1/main.jpg" />
+              <p class="field-hint">بەستەری وێنە لە ImageKit یان هەر سێرڤەرێکی تر دابنێ.</p>
+            </div>
+
+            <div class="preview-box" id="mainPreviewBox">
+              <img id="imagePreview" src="" alt="پێشبینی وێنە" class="hidden" />
+              <span id="imageSizeInfo" class="field-hint"></span>
+            </div>
+          </div>
+
+          <div class="field span-all sub-panel">
+            <div class="sub-panel-head">
+              <span class="sub-panel-title">وێنەکانی ٣٦٠° (ئارەزوومەندانە)</span>
+              <div class="segmented" role="tablist" aria-label="شێوازی ٣٦٠°">
+                <button type="button" class="seg-btn active" role="tab" aria-selected="true" data-360-mode="none">هیچ</button>
+                <button type="button" class="seg-btn" role="tab" aria-selected="false" data-360-mode="pattern">پاتێرن + ژمارە</button>
+                <button type="button" class="seg-btn" role="tab" aria-selected="false" data-360-mode="list">لیستی بەستەر</button>
+              </div>
+            </div>
+
+            <div id="mode360PatternWrap" class="mode-pane hidden">
+              <div class="form-grid three-col">
+                <div class="field span-two">
+                  <label for="frames360Pattern">پاتێرنی بەستەر (بەکارهێنانی {n} یان {nn})</label>
+                  <input
+                    type="text"
+                    id="frames360Pattern"
+                    dir="ltr"
+                    placeholder="https://ik.imagekit.io/packingstore/cup1/frame_{n}.jpg"
+                  />
+                </div>
+                <div class="field">
+                  <label for="frames360Count">ژمارەی وێنەکان</label>
+                  <input type="number" id="frames360Count" min="2" max="180" placeholder="36" />
+                </div>
+              </div>
+              <div class="inline-row">
+                <div class="field compact">
+                  <label for="frames360Start">ژمارەی دەستپێک (ئارەزوومەندانە)</label>
+                  <input type="number" id="frames360Start" min="0" value="1" />
+                </div>
+                <p class="field-hint">بۆ نموونە: <code>frame_1.jpg</code> → <code>{n}</code>، یان <code>frame_01.jpg</code> → <code>{nn}</code>، یان <code>frame_001.jpg</code> → <code>{nnn}</code>.</p>
+              </div>
+            </div>
+
+            <div id="mode360ListWrap" class="mode-pane hidden">
+              <label for="images360List">بەستەری هەر وێنەیەک لە دێڕێکدا دابنێ (بە ڕیز)</label>
+              <textarea
+                id="images360List"
+                dir="ltr"
+                rows="4"
+                placeholder="https://ik.imagekit.io/packingstore/cup1/frame_1.jpg&#10;https://ik.imagekit.io/packingstore/cup1/frame_2.jpg&#10;https://ik.imagekit.io/packingstore/cup1/frame_3.jpg"
+              ></textarea>
+            </div>
+
+            <div id="preview360Controls" class="preview-360-bar hidden">
+              <button type="button" id="preview360Btn" class="btn-secondary">پێشبینی ٣٦٠°</button>
+              <span id="preview360Info" class="field-hint"></span>
+            </div>
+
+            <div id="adminViewer360Box" class="admin-v360-box hidden"></div>
+          </div>
+
+          <div class="field span-all">
+            <label for="galleryList">گالەری وێنەی زیاتر (ئارەزوومەندانە — هەر بەستەرێک لە دێڕێکدا)</label>
+            <textarea
+              id="galleryList"
+              dir="ltr"
+              rows="2"
+              placeholder="https://ik.imagekit.io/packingstore/cup1/detail_1.jpg"
+            ></textarea>
+          </div>
+
+          <div class="field span-all form-submit-row">
+            <button type="submit" id="saveProductBtn" class="btn-primary">پاشەکەوتکردنی کاڵا</button>
+            <p id="adminStatus" class="status-msg" role="status"></p>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel-card list-card">
+        <div class="topbar-row">
+          <h2 class="panel-title">لیستی کاڵا تۆمارکراوەکان</h2>
+          <div class="list-filters">
+            <input
+              type="search"
+              id="adminSearchInput"
+              class="admin-search"
+              placeholder="گەڕان لە کاڵاکان..."
+              aria-label="گەڕان لە لیستی ئەدمین"
+            />
+            <select id="adminCategoryFilter" class="admin-select" aria-label="فلتەری پۆلێن">
+              <option value="all">هەموو پۆلێنەکان</option>
+              <option value="قاپ">قاپ</option>
+              <option value="کەوچک و چەتاڵ">کەوچک و چەتاڵ</option>
+              <option value="پەرداخ">پەرداخ</option>
+              <option value="زبڵی خۆڵ">زبڵی خۆڵ</option>
+              <option value="سەفەری و بۆنە">سەفەری و بۆنە</option>
+            </select>
+          </div>
+        </div>
+        <div id="adminProductsList" class="admin-list"></div>
+      </section>
+    </div>
+  </main>
+
+  <div id="confirmModal" class="confirm-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="confirm-card">
+      <h3 id="confirmTitle">سڕینەوەی کاڵا</h3>
+      <p id="confirmMessage">دڵنیایت لە سڕینەوەی ئەم کاڵایە؟ ئەم کردارە ناگەڕێتەوە.</p>
+      <div class="confirm-actions">
+        <button type="button" id="confirmCancelBtn" class="btn-secondary">نەخێر</button>
+        <button type="button" id="confirmDeleteBtn" class="btn-danger-solid">بەڵێ، بیسڕەوە</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/admin.js"></script>
+</body>
+</html>
