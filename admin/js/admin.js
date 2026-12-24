@@ -14,6 +14,11 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  getDoc,
+  setDoc,
+  query,
+  where,
+  writeBatch,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -167,6 +172,15 @@ const confirmCancelBtn = document.getElementById("confirmCancelBtn");
 const confirmDeleteBtn = document.getElementById("confirmDeleteBtn");
 
 let allProducts = [];
+const DEFAULT_CATEGORIES = ["قاپ", "کەوچک و چەتاڵ", "پەرداخ", "زبڵی خۆڵ", "سەفەری و بۆنە"];
+const categoriesRef = doc(db, "settings", "categories");
+const categoryForm = document.getElementById("categoryForm");
+const newCategoryName = document.getElementById("newCategoryName");
+const categoryStatus = document.getElementById("categoryStatus");
+const categoryList = document.getElementById("categoryList");
+let categories = [];
+let categoriesLoaded = false;
+let categoryBusy = false;
 let editingId = null;
 let existingImageUrl = "";
 let compressedImage = "";
@@ -523,7 +537,7 @@ function enterEditMode(item) {
   formCard.classList.add("editing-highlight");
 
   productName.value = item.name || "";
-  productCategory.value = item.category || "قاپ";
+  productCategory.value = categories.includes(item.category) ? item.category : "";
   productStatus.value = item.status === "out_of_stock" ? "out_of_stock" : "available";
   productDetails.value = item.details || "";
   modelUrlInput.value = item.modelUrl || "";
@@ -644,6 +658,107 @@ productForm.addEventListener("submit", async (e) => {
   } finally {
     saveProductBtn.disabled = false;
   }
+});
+
+function renderCategories() {
+  const selected = productCategory.value;
+  const filter = adminCategoryFilter.value;
+  productCategory.replaceChildren(...categories.map((c) => new Option(c, c)));
+  if (categories.includes(selected)) productCategory.value = selected;
+  adminCategoryFilter.replaceChildren(new Option("هەموو پۆلێنەکان", "all"), ...categories.map((c) => new Option(c, c)));
+  adminCategoryFilter.value = categories.includes(filter) ? filter : "all";
+
+  categoryList.innerHTML = categories.map((c, i) => `
+    <div class="admin-item">
+      <strong>${escapeHtml(c)}</strong>
+      <div class="admin-actions">
+        <button type="button" class="btn-edit" data-action="rename" data-index="${i}">گۆڕینی ناو</button>
+        <button type="button" class="btn-danger" data-action="delete" data-index="${i}">سڕینەوە</button>
+      </div>
+    </div>`).join("");
+}
+
+async function loadCategories() {
+  try {
+    const snap = await getDoc(categoriesRef);
+    const list = snap.data()?.list;
+    categories = Array.isArray(list) && list.length ? list : [...DEFAULT_CATEGORIES];
+    categoriesLoaded = true;
+  } catch (err) {
+    console.error(err);
+    categories = [...DEFAULT_CATEGORIES];
+    categoriesLoaded = false;
+    setStatus(categoryStatus, "پۆلێنەکان نەخوێنرانەوە. Firestore Rules بپشکنە.", true);
+  }
+  renderCategories();
+}
+
+async function runCategoryTask(task) {
+  if (categoryBusy) return;
+  if (!categoriesLoaded) {
+    setStatus(categoryStatus, "سەرەتا دەبێت پۆلێنەکان بخوێنرێنەوە. لاپەڕەکە نوێ بکەرەوە.", true);
+    return;
+  }
+  categoryBusy = true;
+  try {
+    await task();
+  } catch (err) {
+    console.error(err);
+    setStatus(categoryStatus, "گۆڕانکارییەکە سەرکەوتوو نەبوو. Firestore Rules بپشکنە.", true);
+  } finally {
+    categoryBusy = false;
+  }
+}
+
+async function saveCategories(list, message) {
+  await setDoc(categoriesRef, { list });
+  categories = list;
+  renderCategories();
+  setStatus(categoryStatus, message);
+}
+
+const productsIn = (name) => getDocs(query(collection(db, "products"), where("category", "==", name)));
+
+categoryForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = newCategoryName.value.trim();
+  if (!name) return;
+  runCategoryTask(async () => {
+    if (categories.includes(name)) return setStatus(categoryStatus, "ئەم پۆلێنە پێشتر هەیە.", true);
+    await saveCategories([...categories, name], "پۆلێنەکە زیاد کرا.");
+    newCategoryName.value = "";
+  });
+});
+
+categoryList.addEventListener("click", (e) => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const oldName = categories[Number(btn.dataset.index)];
+
+  runCategoryTask(async () => {
+    if (btn.dataset.action === "delete") {
+      if (categories.length === 1) return setStatus(categoryStatus, "دەبێت لانیکەم یەک پۆلێن بمێنێت.", true);
+      const used = (await productsIn(oldName)).size;
+      if (used) return setStatus(categoryStatus, `ناتوانرێت بسڕدرێتەوە، ${toKurdishDigits(used)} کاڵا لەم پۆلێنەدایە. سەرەتا بیانگوازەرەوە بۆ پۆلێنێکی تر، یان ناوی پۆلێنەکە بگۆڕە.`, true);
+      if (!confirm(`پۆلێنی «${oldName}» بسڕدرێتەوە؟`)) return;
+      await saveCategories(categories.filter((c) => c !== oldName), "پۆلێنەکە سڕدرایەوە.");
+      return;
+    }
+
+    const name = prompt("ناوی نوێی پۆلێن:", oldName)?.trim();
+    if (!name || name === oldName) return;
+    if (categories.includes(name)) return setStatus(categoryStatus, "ئەم پۆلێنە پێشتر هەیە.", true);
+    const docs = (await productsIn(oldName)).docs;
+    for (let i = 0; i < docs.length; i += 450) {
+      const batch = writeBatch(db);
+      docs.slice(i, i + 450).forEach((d) => batch.update(d.ref, { category: name }));
+      await batch.commit();
+    }
+    const editingThis = productCategory.value === oldName;
+    await saveCategories(categories.map((c) => (c === oldName ? name : c)), "ناوی پۆلێنەکە گۆڕدرا.");
+    if (editingThis) productCategory.value = name;
+    await loadAdminProducts();
+  });
 });
 
 function updateStats() {
@@ -839,6 +954,7 @@ onAuthStateChanged(auth, async (user) => {
     loginSection.classList.add("hidden");
     dashboardSection.classList.remove("hidden");
     logoutBtn.classList.remove("hidden");
+    await loadCategories();
     await loadAdminProducts();
   } else {
     loginSection.classList.remove("hidden");
