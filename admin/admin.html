@@ -103,6 +103,18 @@
         </div>
       </section>
 
+      <section class="panel-card">
+        <div class="topbar-row">
+          <h2 class="panel-title">بەڕێوەبردنی پۆلێنەکان</h2>
+          <form id="categoryForm" class="list-filters">
+            <input type="text" id="newCategoryName" class="admin-search" maxlength="40" required placeholder="ناوی پۆلێنی نوێ" aria-label="ناوی پۆلێنی نوێ" />
+            <button type="submit" class="btn-primary">زیادکردن</button>
+          </form>
+        </div>
+        <p id="categoryStatus" class="status-msg" role="status"></p>
+        <div id="categoryList" class="admin-list"></div>
+      </section>
+
       <section class="panel-card" id="formCard">
         <div class="topbar-row">
           <div>
@@ -121,11 +133,6 @@
           <div class="field">
             <label for="productCategory">پۆلێن *</label>
             <select id="productCategory" required>
-              <option value="قاپ">قاپ</option>
-              <option value="کەوچک و چەتاڵ">کەوچک و چەتاڵ</option>
-              <option value="پەرداخ">پەرداخ</option>
-              <option value="زبڵی خۆڵ">زبڵی خۆڵ</option>
-              <option value="سەفەری و بۆنە">سەفەری و بۆنە</option>
             </select>
           </div>
 
@@ -256,12 +263,7 @@
               aria-label="گەڕان لە لیستی ئەدمین"
             />
             <select id="adminCategoryFilter" class="admin-select" aria-label="فلتەری پۆلێن">
-              <option value="all">هەموو پۆلێنەکان</option>
-              <option value="قاپ">قاپ</option>
-              <option value="کەوچک و چەتاڵ">کەوچک و چەتاڵ</option>
-              <option value="پەرداخ">پەرداخ</option>
-              <option value="زبڵی خۆڵ">زبڵی خۆڵ</option>
-              <option value="سەفەری و بۆنە">سەفەری و بۆنە</option>
+<option value="all">هەموو پۆلێنەکان</option>
             </select>
           </div>
         </div>
