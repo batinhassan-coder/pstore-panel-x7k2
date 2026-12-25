@@ -1,3 +1,6 @@
+// App Check: paste your Fraud Defense (reCAPTCHA Enterprise) website key here.
+const RECAPTCHA_SITE_KEY = "6Ldm9VAuAAAAAD1GlaBzE5pO8m-P4JM7BLNr4Uhg";
+
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth,
@@ -19,7 +22,8 @@ import {
   query,
   where,
   writeBatch,
-  serverTimestamp
+  serverTimestamp,
+  Timestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -33,6 +37,32 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
+
+async function initAppCheck(app) {
+  if (!RECAPTCHA_SITE_KEY || RECAPTCHA_SITE_KEY.startsWith("PUT_")) {
+    console.warn("App Check skipped: no reCAPTCHA site key yet.");
+    return;
+  }
+  try {
+    if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+      self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    }
+    const { initializeAppCheck, ReCaptchaEnterpriseProvider } =
+      await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js");
+    initializeAppCheck(app, {
+      provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_SITE_KEY),
+      isTokenAutoRefreshEnabled: true
+    });
+  } catch (err) {
+    console.warn("App Check could not start:", err);
+  }
+}
+
+// Data loading waits for this, but never longer than 4 seconds.
+const appCheckReady = Promise.race([
+  initAppCheck(app),
+  new Promise((resolve) => setTimeout(resolve, 4000))
+]);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
@@ -179,6 +209,35 @@ const newCategoryName = document.getElementById("newCategoryName");
 const categoryStatus = document.getElementById("categoryStatus");
 const categoryList = document.getElementById("categoryList");
 let categories = [];
+let categoryTranslations = { ar: {}, en: {} };
+
+const BATCH_SIZE = 400;
+const selectedIds = new Set();
+let bulkBusy = false;
+let confirmResolve = null;
+let confirmLastFocus = null;
+
+const productFeatured = document.getElementById("productFeatured");
+const backupBtn = document.getElementById("backupBtn");
+const restoreBtn = document.getElementById("restoreBtn");
+const restoreFile = document.getElementById("restoreFile");
+const backupProgress = document.getElementById("backupProgress");
+const backupStatus = document.getElementById("backupStatus");
+const selectAllBox = document.getElementById("selectAllBox");
+const bulkBar = document.getElementById("bulkBar");
+const bulkCount = document.getElementById("bulkCount");
+const bulkStatus = document.getElementById("bulkStatus");
+const confirmTitle = document.getElementById("confirmTitle");
+
+const productIsBulk = document.getElementById("productIsBulk");
+const productBulkNote = document.getElementById("productBulkNote");
+const optionalTextFields = {
+  bulkNote: productBulkNote,
+  nameAr: document.getElementById("productNameAr"),
+  nameEn: document.getElementById("productNameEn"),
+  detailsAr: document.getElementById("productDetailsAr"),
+  detailsEn: document.getElementById("productDetailsEn")
+};
 let categoriesLoaded = false;
 let categoryBusy = false;
 let editingId = null;
@@ -187,7 +246,6 @@ let compressedImage = "";
 let imageMode = "upload";
 let mode360 = "none";
 let adminPreviewInstance = null;
-let pendingDeleteId = null;
 
 themeToggle.addEventListener("click", () => {
   const attr = document.documentElement.getAttribute("data-theme");
@@ -542,6 +600,11 @@ function enterEditMode(item) {
   productDetails.value = item.details || "";
   modelUrlInput.value = item.modelUrl || "";
   galleryListInput.value = Array.isArray(item.gallery) ? item.gallery.join("\n") : "";
+  if (productIsBulk) productIsBulk.checked = item.isBulk === true;
+  if (productFeatured) productFeatured.checked = item.featured === true;
+  Object.entries(optionalTextFields).forEach(([field, input]) => {
+    if (input) input.value = item[field] || "";
+  });
 
   if (existingImageUrl && !existingImageUrl.startsWith("data:")) {
     productImageUrl.value = existingImageUrl;
@@ -595,6 +658,14 @@ productForm.addEventListener("submit", async (e) => {
   if (!imageUrl) { setStatus(adminStatus, "تکایە وێنەیەک باربکە یان بەستەری ImageKit دابنێ.", true); return; }
 
   const payload = { name, category, status, details, imageUrl };
+  if (productIsBulk) payload.isBulk = productIsBulk.checked;
+  if (productFeatured) payload.featured = productFeatured.checked;
+  Object.entries(optionalTextFields).forEach(([field, input]) => {
+    if (!input) return;
+    const value = input.value.trim();
+    if (value) payload[field] = value;
+    else if (editingId) payload[field] = deleteField();
+  });
 
   if (mode360 === "pattern") {
     const pattern = frames360PatternInput.value.trim();
@@ -671,6 +742,10 @@ function renderCategories() {
   categoryList.innerHTML = categories.map((c, i) => `
     <div class="admin-item">
       <strong>${escapeHtml(c)}</strong>
+      <div class="cat-translations">
+        <input type="text" class="admin-search cat-ar-input" data-index="${i}" data-lang="ar" dir="rtl" lang="ar" maxlength="40" value="${escapeHtml(categoryTranslations.ar[c] || "")}" placeholder="بە عەرەبی" aria-label="${escapeHtml(`ناوی ${c} بە عەرەبی`)}" />
+        <input type="text" class="admin-search cat-en-input" data-index="${i}" data-lang="en" dir="ltr" lang="en" maxlength="40" value="${escapeHtml(categoryTranslations.en[c] || "")}" placeholder="English" aria-label="${escapeHtml(`ناوی ${c} بە ئینگلیزی`)}" />
+      </div>
       <div class="admin-actions">
         <button type="button" class="btn-edit" data-action="rename" data-index="${i}">گۆڕینی ناو</button>
         <button type="button" class="btn-danger" data-action="delete" data-index="${i}">سڕینەوە</button>
@@ -682,6 +757,8 @@ async function loadCategories() {
   try {
     const snap = await getDoc(categoriesRef);
     const list = snap.data()?.list;
+    const saved = snap.data()?.translations;
+    categoryTranslations = { ar: { ...saved?.ar }, en: { ...saved?.en } };
     categories = Array.isArray(list) && list.length ? list : [...DEFAULT_CATEGORIES];
     categoriesLoaded = true;
   } catch (err) {
@@ -711,11 +788,34 @@ async function runCategoryTask(task) {
 }
 
 async function saveCategories(list, message) {
-  await setDoc(categoriesRef, { list });
+  await setDoc(categoriesRef, { list, translations: categoryTranslations });
   categories = list;
   renderCategories();
   setStatus(categoryStatus, message);
 }
+
+async function saveCategoryTranslation(name, lang, value) {
+  if (!categoriesLoaded) {
+    setStatus(categoryStatus, "سەرەتا دەبێت پۆلێنەکان بخوێنرێنەوە. لاپەڕەکە نوێ بکەرەوە.", true);
+    return;
+  }
+  if (value) categoryTranslations[lang][name] = value;
+  else delete categoryTranslations[lang][name];
+  try {
+    // No re-render here, so keyboard focus stays where the user moved it.
+    await setDoc(categoriesRef, { list: categories, translations: categoryTranslations });
+    setStatus(categoryStatus, "وەرگێڕانەکە پاشەکەوت کرا.");
+  } catch (err) {
+    console.error(err);
+    setStatus(categoryStatus, "گۆڕانکارییەکە سەرکەوتوو نەبوو. Firestore Rules بپشکنە.", true);
+  }
+}
+
+categoryList.addEventListener("change", (e) => {
+  const input = e.target.closest("input[data-lang]");
+  if (!input) return;
+  saveCategoryTranslation(categories[Number(input.dataset.index)], input.dataset.lang, input.value.trim());
+});
 
 const productsIn = (name) => getDocs(query(collection(db, "products"), where("category", "==", name)));
 
@@ -741,6 +841,8 @@ categoryList.addEventListener("click", (e) => {
       const used = (await productsIn(oldName)).size;
       if (used) return setStatus(categoryStatus, `ناتوانرێت بسڕدرێتەوە، ${toKurdishDigits(used)} کاڵا لەم پۆلێنەدایە. سەرەتا بیانگوازەرەوە بۆ پۆلێنێکی تر، یان ناوی پۆلێنەکە بگۆڕە.`, true);
       if (!confirm(`پۆلێنی «${oldName}» بسڕدرێتەوە؟`)) return;
+      delete categoryTranslations.ar[oldName];
+      delete categoryTranslations.en[oldName];
       await saveCategories(categories.filter((c) => c !== oldName), "پۆلێنەکە سڕدرایەوە.");
       return;
     }
@@ -755,6 +857,11 @@ categoryList.addEventListener("click", (e) => {
       await batch.commit();
     }
     const editingThis = productCategory.value === oldName;
+    ["ar", "en"].forEach((lang) => {
+      const translated = categoryTranslations[lang][oldName];
+      if (translated) categoryTranslations[lang][name] = translated;
+      delete categoryTranslations[lang][oldName];
+    });
     await saveCategories(categories.map((c) => (c === oldName ? name : c)), "ناوی پۆلێنەکە گۆڕدرا.");
     if (editingThis) productCategory.value = name;
     await loadAdminProducts();
@@ -786,6 +893,11 @@ function renderAdminProducts() {
     return matchCat && matchQ;
   });
 
+  // Bulk actions only ever touch rows that are currently visible.
+  const visible = new Set(filtered.map((item) => item.id));
+  selectedIds.forEach((id) => { if (!visible.has(id)) selectedIds.delete(id); });
+  updateBulkBar();
+
   if (allProducts.length === 0) {
     adminProductsList.innerHTML = `<p class="field-hint">هێشتا هیچ کاڵایەک زیاد نەکراوە.</p>`;
     return;
@@ -808,11 +920,14 @@ function renderAdminProducts() {
     row.className = "admin-item";
     row.innerHTML = `
       <div class="admin-item-info">
+        <input type="checkbox" class="row-check" data-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(`هەڵبژاردنی ${item.name || "کاڵا"}`)}" ${selectedIds.has(item.id) ? "checked" : ""} ${bulkBusy ? "disabled" : ""} />
         <img src="${escapeHtml(thumb)}" alt="${escapeHtml(item.name || "کاڵا")}" loading="lazy" />
         <div>
           <strong>${escapeHtml(item.name || "بێ ناو")}</strong>
           <div class="admin-item-meta">
             <span>${escapeHtml(item.category || "-")}</span>
+            ${item.isBulk === true ? '<span class="pill pill-360">بە کۆمەڵ</span>' : ""}
+            ${item.featured === true ? '<span class="pill pill-featured">پێشنیارکراو</span>' : ""}
             <span class="pill ${isAvailable ? "pill-avail" : "pill-out"}">
               ${isAvailable ? "بەردەستە" : "تەواو بووە"}
             </span>
@@ -822,6 +937,7 @@ function renderAdminProducts() {
         </div>
       </div>
       <div class="admin-actions">
+        <button type="button" class="btn-star ${item.featured === true ? "is-on" : ""}" data-id="${escapeHtml(item.id)}" aria-pressed="${item.featured === true}" aria-label="${escapeHtml(`پێشنیارکراو: ${item.name || "کاڵا"}`)}" title="پێشنیارکراو">${item.featured === true ? "★" : "☆"}</button>
         <button type="button" class="btn-edit edit-btn" data-id="${escapeHtml(item.id)}">دەستکاری</button>
         <button type="button" class="btn-secondary toggle-status-btn" data-id="${escapeHtml(item.id)}" data-status="${escapeHtml(item.status || "available")}">
           گۆڕین بۆ ${isAvailable ? "تەواو بووە" : "بەردەستە"}
@@ -833,6 +949,7 @@ function renderAdminProducts() {
   });
 
   adminProductsList.appendChild(fragment);
+  updateBulkBar();
 }
 
 async function loadAdminProducts() {
@@ -862,6 +979,14 @@ adminProductsList.addEventListener("click", async (e) => {
   const id = target.dataset.id;
   if (!id) return;
 
+  if (bulkBusy) return;
+
+  if (target.classList.contains("btn-star")) {
+    target.disabled = true;
+    await toggleFeatured(id);
+    return;
+  }
+
   if (target.classList.contains("edit-btn")) {
     const item = allProducts.find((p) => p.id === id);
     if (item) enterEditMode(item);
@@ -883,42 +1008,329 @@ adminProductsList.addEventListener("click", async (e) => {
   }
 
   if (target.classList.contains("delete-btn")) {
-    pendingDeleteId = id;
-    confirmMessage.textContent = `دڵنیایت لە سڕینەوەی «${target.dataset.name || "ئەم کاڵایە"}»؟ ئەم کردارە ناگەڕێتەوە.`;
-    confirmModal.classList.remove("hidden");
-    confirmCancelBtn.focus();
+    const ok = await askConfirm({
+      title: "سڕینەوەی کاڵا",
+      message: `دڵنیایت لە سڕینەوەی «${target.dataset.name || "ئەم کاڵایە"}»؟ ئەم کردارە ناگەڕێتەوە.`,
+      okLabel: "بەڵێ، بیسڕەوە"
+    });
+    if (!ok) return;
+    try {
+      await deleteDoc(doc(db, "products", id));
+      if (editingId === id) resetFormToAddMode();
+      setStatus(adminStatus, "کاڵاکە سڕدرایەوە.");
+      await loadAdminProducts();
+    } catch (err) {
+      console.error(err);
+      setStatus(adminStatus, "سڕینەوە سەرکەوتوو نەبوو. Firestore Rules بپشکنە.", true);
+    }
   }
 });
 
-function closeConfirmModal() {
-  pendingDeleteId = null;
-  confirmModal.classList.add("hidden");
+/* ---- Confirmation dialog ---- */
+function askConfirm({ title, message, okLabel, danger = true }) {
+  closeConfirmModal(false);
+  confirmLastFocus = document.activeElement;
+  confirmTitle.textContent = title;
+  confirmMessage.textContent = message;
+  confirmDeleteBtn.textContent = okLabel;
+  confirmDeleteBtn.className = danger ? "btn-danger-solid" : "btn-primary";
+  confirmModal.classList.remove("hidden");
+  confirmCancelBtn.focus();
+  return new Promise((resolve) => { confirmResolve = resolve; });
 }
 
-confirmCancelBtn.addEventListener("click", closeConfirmModal);
+function closeConfirmModal(result = false) {
+  if (!confirmResolve) return;
+  const resolve = confirmResolve;
+  confirmResolve = null;
+  confirmModal.classList.add("hidden");
+  if (confirmLastFocus?.isConnected) confirmLastFocus.focus();
+  resolve(result);
+}
+
+confirmCancelBtn.addEventListener("click", () => closeConfirmModal(false));
+confirmDeleteBtn.addEventListener("click", () => closeConfirmModal(true));
 confirmModal.addEventListener("click", (e) => {
-  if (e.target === confirmModal) closeConfirmModal();
+  if (e.target === confirmModal) closeConfirmModal(false);
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !confirmModal.classList.contains("hidden")) closeConfirmModal();
+  if (confirmModal.classList.contains("hidden")) return;
+  if (e.key === "Escape") closeConfirmModal(false);
+  if (e.key === "Tab") {
+    e.preventDefault();
+    (document.activeElement === confirmCancelBtn ? confirmDeleteBtn : confirmCancelBtn).focus();
+  }
 });
 
-confirmDeleteBtn.addEventListener("click", async () => {
-  if (!pendingDeleteId) return;
-  const idToDelete = pendingDeleteId;
+/* ---- Featured and bulk actions ---- */
+async function toggleFeatured(id) {
+  const item = allProducts.find((p) => p.id === id);
+  if (!item) return;
+  const featured = item.featured !== true;
   try {
-    confirmDeleteBtn.disabled = true;
-    await deleteDoc(doc(db, "products", idToDelete));
-    if (editingId === idToDelete) resetFormToAddMode();
-    closeConfirmModal();
-    setStatus(adminStatus, "کاڵاکە سڕدرایەوە.");
-    await loadAdminProducts();
+    await updateDoc(doc(db, "products", id), { featured, updatedAt: serverTimestamp() });
+    item.featured = featured;
+    // Keep an open edit form in step, so saving it does not undo the star.
+    if (editingId === id && productFeatured) productFeatured.checked = featured;
+    setStatus(bulkStatus || adminStatus, featured ? "کرا بە پێشنیارکراو." : "لە پێشنیارکراوەکان لابرا.");
   } catch (err) {
     console.error(err);
-    setStatus(adminStatus, "سڕینەوە سەرکەوتوو نەبوو. Firestore Rules بپشکنە.", true);
-  } finally {
-    confirmDeleteBtn.disabled = false;
+    setStatus(bulkStatus || adminStatus, "گۆڕانکارییەکە سەرکەوتوو نەبوو. Firestore Rules بپشکنە.", true);
   }
+  renderAdminProducts();
+  [...adminProductsList.querySelectorAll(".btn-star")].find((b) => b.dataset.id === id)?.focus();
+}
+
+function updateBulkBar() {
+  const boxes = [...adminProductsList.querySelectorAll(".row-check")];
+  const count = selectedIds.size;
+  bulkBar?.classList.toggle("hidden", count === 0);
+  if (bulkCount) bulkCount.textContent = `${toKurdishDigits(count)} کاڵا هەڵبژێردراوە`;
+  bulkBar?.querySelectorAll("button").forEach((b) => { b.disabled = bulkBusy; });
+  boxes.forEach((box) => { box.disabled = bulkBusy; });
+  if (selectAllBox) {
+    selectAllBox.checked = boxes.length > 0 && count === boxes.length;
+    selectAllBox.indeterminate = count > 0 && count < boxes.length;
+    selectAllBox.disabled = bulkBusy || boxes.length === 0;
+  }
+}
+
+function clearSelection() {
+  selectedIds.clear();
+  adminProductsList.querySelectorAll(".row-check").forEach((box) => { box.checked = false; });
+  updateBulkBar();
+}
+
+async function commitInChunks(entries, apply, onProgress) {
+  for (let i = 0; i < entries.length; i += BATCH_SIZE) {
+    const chunk = entries.slice(i, i + BATCH_SIZE);
+    const batch = writeBatch(db);
+    chunk.forEach((entry) => apply(batch, entry));
+    await batch.commit();
+    onProgress(i + chunk.length);
+  }
+}
+
+async function runBatchTask(ids, apply, successText) {
+  if (bulkBusy || !ids.length) return false;
+  bulkBusy = true;
+  updateBulkBar();
+  let done = 0;
+  let ok = true;
+  setStatus(bulkStatus, "خەریکی جێبەجێکردنە...");
+  try {
+    await commitInChunks(ids, apply, (n) => { done = n; });
+    setStatus(bulkStatus, `${toKurdishDigits(done)} کاڵا ${successText}.`);
+  } catch (err) {
+    ok = false;
+    console.error(err);
+    setStatus(bulkStatus, `کێشەیەک ڕوویدا. تەنها ${toKurdishDigits(done)} لە ${toKurdishDigits(ids.length)} کاڵا ${successText}.`, true);
+  }
+  bulkBusy = false;
+  clearSelection();
+  await loadAdminProducts();
+  return ok;
+}
+
+function runBulkUpdate(changes) {
+  return runBatchTask(
+    [...selectedIds],
+    (batch, id) => batch.update(doc(db, "products", id), { ...changes, updatedAt: serverTimestamp() }),
+    "نوێ کرانەوە"
+  );
+}
+
+async function runBulkDelete() {
+  const ids = [...selectedIds];
+  if (bulkBusy || !ids.length) return;
+  const ok = await askConfirm({
+    title: "سڕینەوەی کاڵاکان",
+    message: `دڵنیایت لە سڕینەوەی ${toKurdishDigits(ids.length)} کاڵا؟ ئەم کردارە ناگەڕێتەوە.`,
+    okLabel: "بەڵێ، بیانسڕەوە"
+  });
+  if (!ok) return;
+  const wasEditing = ids.includes(editingId);
+  const deleted = await runBatchTask(ids, (batch, id) => batch.delete(doc(db, "products", id)), "سڕدرانەوە");
+  if (deleted && wasEditing) resetFormToAddMode();
+}
+
+adminProductsList.addEventListener("change", (e) => {
+  const box = e.target.closest(".row-check");
+  if (!box) return;
+  if (box.checked) selectedIds.add(box.dataset.id);
+  else selectedIds.delete(box.dataset.id);
+  updateBulkBar();
+});
+
+selectAllBox?.addEventListener("change", () => {
+  adminProductsList.querySelectorAll(".row-check").forEach((box) => {
+    box.checked = selectAllBox.checked;
+    if (box.checked) selectedIds.add(box.dataset.id);
+    else selectedIds.delete(box.dataset.id);
+  });
+  updateBulkBar();
+});
+
+[
+  ["bulkAvailableBtn", () => runBulkUpdate({ status: "available" })],
+  ["bulkOutBtn", () => runBulkUpdate({ status: "out_of_stock" })],
+  ["bulkFeatureBtn", () => runBulkUpdate({ featured: true })],
+  ["bulkUnfeatureBtn", () => runBulkUpdate({ featured: false })],
+  ["bulkDeleteBtn", runBulkDelete]
+].forEach(([id, action]) => document.getElementById(id)?.addEventListener("click", action));
+
+/* ---- Backup and restore ---- */
+function toPlain(value) {
+  if (value && typeof value.toDate === "function") return value.toDate().toISOString();
+  if (Array.isArray(value)) return value.map(toPlain);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toPlain(v)]));
+  }
+  return value;
+}
+
+function toTimestamps(data) {
+  const result = { ...data };
+  ["createdAt", "updatedAt"].forEach((key) => {
+    if (typeof result[key] === "string") result[key] = Timestamp.fromDate(new Date(result[key]));
+  });
+  return result;
+}
+
+async function exportBackup() {
+  backupBtn.disabled = true;
+  setStatus(backupStatus, "خەریکی ئامادەکردنی باکئەپە...");
+  try {
+    const [snapshot, categorySnap] = await Promise.all([
+      getDocs(collection(db, "products")),
+      getDoc(categoriesRef)
+    ]);
+    const backup = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      products: snapshot.docs.map((d) => ({ id: d.id, data: toPlain(d.data()) })),
+      categories: categorySnap.exists() ? toPlain(categorySnap.data()) : null
+    };
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `catalog-backup-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatus(backupStatus, `باکئەپی ${toKurdishDigits(backup.products.length)} کاڵا ئامادەیە.`);
+  } catch (err) {
+    console.error(err);
+    setStatus(backupStatus, "باکئەپ سەرکەوتوو نەبوو. ئینتەرنێت و چوونەژوورەوەکەت بپشکنە.", true);
+  } finally {
+    backupBtn.disabled = false;
+  }
+}
+
+function validateBackup(data) {
+  const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+  if (!isObject(data) || data.version !== 1 || !Array.isArray(data.products)) {
+    throw new Error("ئەم فایلە باکئەپی ئەم کاتالۆگە نییە.");
+  }
+  const seen = new Set();
+  data.products.forEach((p, i) => {
+    const valid =
+      isObject(p) &&
+      typeof p.id === "string" && p.id && !p.id.includes("/") && !/^(\.\.?|__.*__)$/.test(p.id) &&
+      !seen.has(p.id) &&
+      isObject(p.data) && typeof p.data.name === "string" &&
+      ["createdAt", "updatedAt"].every((k) =>
+        p.data[k] == null || (typeof p.data[k] === "string" && !Number.isNaN(Date.parse(p.data[k]))));
+    if (!valid) throw new Error(`کاڵای ژمارە ${toKurdishDigits(i + 1)} لە فایلەکەدا هەڵەی هەیە.`);
+    seen.add(p.id);
+  });
+  const cats = data.categories;
+  if (cats != null && !(isObject(cats) && Array.isArray(cats.list) && cats.list.every((c) => typeof c === "string" && c))) {
+    throw new Error("بەشی پۆلێنەکان لە فایلەکەدا هەڵەی هەیە.");
+  }
+  return data;
+}
+
+async function restoreBackup(file) {
+  if (bulkBusy) return;
+  let data;
+  try {
+    const text = await file.text();
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new Error("فایلەکە JSON ـی دروست نییە.");
+    }
+    data = validateBackup(parsed);
+  } catch (err) {
+    setStatus(backupStatus, err.message, true);
+    return;
+  }
+
+  const total = data.products.length;
+  const ok = await askConfirm({
+    title: "گەڕاندنەوەی باکئەپ",
+    message: `${toKurdishDigits(total)} کاڵا دەگەڕێنرێتەوە. کاڵا هاوشێوەکان دەگۆڕدرێن بە وەشانی ناو فایلەکە. هیچ کاڵایەک ناسڕدرێتەوە. بەردەوام بیت؟`,
+    okLabel: "بەڵێ، بیگەڕێنەوە",
+    danger: false
+  });
+  if (!ok) return;
+
+  bulkBusy = true;
+  updateBulkBar();
+  backupBtn.disabled = restoreBtn.disabled = saveProductBtn.disabled = true;
+  if (backupProgress) {
+    backupProgress.max = Math.max(1, total);
+    backupProgress.value = 0;
+    backupProgress.classList.remove("hidden");
+  }
+  let done = 0;
+  setStatus(backupStatus, "خەریکی گەڕاندنەوەیە... لاپەڕەکە دامەخە.");
+  try {
+    await commitInChunks(
+      data.products,
+      (batch, p) => batch.set(doc(db, "products", p.id), toTimestamps(p.data)),
+      (n) => {
+        done = n;
+        if (backupProgress) backupProgress.value = n;
+        setStatus(backupStatus, `${toKurdishDigits(n)} لە ${toKurdishDigits(total)} کاڵا گەڕێنرایەوە...`);
+      }
+    );
+    if (data.categories) {
+      // Merge, so categories added after this backup are not removed.
+      const current = (await getDoc(categoriesRef)).data() || {};
+      const saved = data.categories;
+      await setDoc(categoriesRef, {
+        list: [...new Set([...saved.list, ...(current.list || [])])],
+        translations: {
+          ar: { ...current.translations?.ar, ...saved.translations?.ar },
+          en: { ...current.translations?.en, ...saved.translations?.en }
+        }
+      });
+    }
+    setStatus(backupStatus, `گەڕاندنەوە تەواو بوو: ${toKurdishDigits(done)} کاڵا.`);
+  } catch (err) {
+    console.error(err);
+    setStatus(backupStatus, `گەڕاندنەوە وەستا. ${toKurdishDigits(done)} لە ${toKurdishDigits(total)} کاڵا گەڕێنرایەوە. دەتوانیت دووبارە هەوڵبدەیتەوە.`, true);
+  }
+  bulkBusy = false;
+  backupBtn.disabled = restoreBtn.disabled = saveProductBtn.disabled = false;
+  backupProgress?.classList.add("hidden");
+  resetFormToAddMode();
+  await loadCategories();
+  await loadAdminProducts();
+}
+
+backupBtn?.addEventListener("click", exportBackup);
+restoreBtn?.addEventListener("click", () => restoreFile?.click());
+restoreFile?.addEventListener("change", () => {
+  const file = restoreFile.files[0];
+  restoreFile.value = "";
+  if (file) restoreBackup(file);
 });
 
 loginForm.addEventListener("submit", async (e) => {
@@ -954,9 +1366,12 @@ onAuthStateChanged(auth, async (user) => {
     loginSection.classList.add("hidden");
     dashboardSection.classList.remove("hidden");
     logoutBtn.classList.remove("hidden");
+    await appCheckReady;
     await loadCategories();
     await loadAdminProducts();
   } else {
+    closeConfirmModal(false);
+    selectedIds.clear();
     loginSection.classList.remove("hidden");
     dashboardSection.classList.add("hidden");
     logoutBtn.classList.add("hidden");

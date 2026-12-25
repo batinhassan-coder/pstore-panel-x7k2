@@ -154,6 +154,45 @@
             <textarea id="productDetails" rows="2" placeholder="نموونە: پاکەتی ٥٠ دانەیی، قەبارەی مامناوەند"></textarea>
           </div>
 
+          <div class="field">
+            <label class="check-row" for="productIsBulk">
+              <input type="checkbox" id="productIsBulk" />
+              <span>بە کۆمەڵ دەفرۆشرێت</span>
+            </label>
+          </div>
+
+          <div class="field">
+            <label class="check-row" for="productFeatured">
+              <input type="checkbox" id="productFeatured" />
+              <span>پێشنیارکراو</span>
+            </label>
+          </div>
+
+          <div class="field">
+            <label for="productBulkNote">تێبینی فرۆشتنی بە کۆمەڵ — ئارەزوومەندانە</label>
+            <input type="text" id="productBulkNote" maxlength="80" placeholder="پاکەتی ٥٠ دانەیی" />
+          </div>
+
+          <div class="field">
+            <label for="productNameAr">ناو بە عەرەبی — ئارەزوومەندانە</label>
+            <input type="text" id="productNameAr" dir="rtl" lang="ar" />
+          </div>
+
+          <div class="field">
+            <label for="productNameEn">ناو بە ئینگلیزی — ئارەزوومەندانە</label>
+            <input type="text" id="productNameEn" dir="ltr" lang="en" />
+          </div>
+
+          <div class="field">
+            <label for="productDetailsAr">وردەکاری بە عەرەبی — ئارەزوومەندانە</label>
+            <textarea id="productDetailsAr" rows="2" dir="rtl" lang="ar"></textarea>
+          </div>
+
+          <div class="field">
+            <label for="productDetailsEn">وردەکاری بە ئینگلیزی — ئارەزوومەندانە</label>
+            <textarea id="productDetailsEn" rows="2" dir="ltr" lang="en"></textarea>
+          </div>
+
           <div class="field span-all sub-panel">
             <div class="sub-panel-head">
               <span class="sub-panel-title">وێنەی سەرەکی کاڵا *</span>
@@ -251,6 +290,18 @@
         </form>
       </section>
 
+      <section class="panel-card" id="backupCard" aria-labelledby="backupTitle">
+        <h2 class="panel-title" id="backupTitle">باکئەپ</h2>
+        <p class="panel-subtitle">هەموو کاڵا و پۆلێنەکان وەک یەک فایلی JSON دابگرە. فایلەکە لە شوێنێکی پارێزراو هەڵبگرە.</p>
+        <div class="backup-actions">
+          <button type="button" class="btn-primary" id="backupBtn">داگرتنی باکئەپ</button>
+          <button type="button" class="btn-secondary" id="restoreBtn">گەڕاندنەوە</button>
+          <input type="file" id="restoreFile" class="hidden" accept=".json,application/json" aria-label="هەڵبژاردنی فایلی باکئەپ" />
+        </div>
+        <progress id="backupProgress" class="hidden" value="0" max="1" aria-label="پێشکەوتنی گەڕاندنەوە"></progress>
+        <p id="backupStatus" class="status-msg" role="status"></p>
+      </section>
+
       <section class="panel-card list-card">
         <div class="topbar-row">
           <h2 class="panel-title">لیستی کاڵا تۆمارکراوەکان</h2>
@@ -267,6 +318,21 @@
             </select>
           </div>
         </div>
+        <label class="select-all-row" for="selectAllBox">
+          <input type="checkbox" id="selectAllBox" />
+          <span>هەڵبژاردنی هەموو (ئەوانەی پیشان دەدرێن)</span>
+        </label>
+        <div id="bulkBar" class="bulk-bar hidden" role="region" aria-label="کردارە بەکۆمەڵەکان">
+          <span id="bulkCount" aria-live="polite"></span>
+          <div class="bulk-actions">
+            <button type="button" class="btn-secondary" id="bulkAvailableBtn">بەردەستە</button>
+            <button type="button" class="btn-secondary" id="bulkOutBtn">تەواو بووە</button>
+            <button type="button" class="btn-secondary" id="bulkFeatureBtn">★ پێشنیارکراو</button>
+            <button type="button" class="btn-secondary" id="bulkUnfeatureBtn">لابردنی پێشنیار</button>
+            <button type="button" class="btn-danger" id="bulkDeleteBtn">سڕینەوە</button>
+          </div>
+        </div>
+        <p id="bulkStatus" class="status-msg" role="status"></p>
         <div id="adminProductsList" class="admin-list"></div>
       </section>
     </div>
